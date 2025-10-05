@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini-Minecraft Multiplayer v4.0</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Main Menu -->
+  <div id="overlay" class="overlay">
+    <div id="mainMenu" class="menu card">
+      <h1>Mini-Minecraft Multiplayer</h1>
+      
+      <label for="playerName">Dein Name</label>
+      <input id="playerName" type="text" placeholder="Spielername" maxlength="16" value="Player">
+      
+      <div class="actions">
+        <button id="createLobby" class="btn-primary">Lobby Erstellen</button>
+      </div>
+      
+      <div class="divider">ODER</div>
+      
+      <label for="joinLobbyId">Lobby-ID</label>
+      <input id="joinLobbyId" type="text" placeholder="Lobby-ID eingeben">
+      
+      <button id="joinLobby" class="btn-secondary">Lobby Beitreten</button>
+      
+      <div class="settings">
+        <h3>Einstellungen</h3>
+        <label><input type="checkbox" id="shadows" checked> Schatten</label>
+        <label><input type="checkbox" id="particles" checked> Partikel</label>
+        <label><input type="checkbox" id="fog" checked> Nebel</label>
+        <label>
+          Render-Distanz: 
+          <input type="range" id="renderDist" min="16" max="64" value="48" step="8">
+          <span id="renderDistVal">48</span>
+        </label>
+        <label>
+          Maus-Empfindlichkeit: 
+          <input type="range" id="mouseSens" min="1" max="10" value="5" step="1">
+          <span id="mouseSensVal">5</span>
+        </label>
+      </div>
+      
+      <p class="version">Version 4.0 - Multiplayer Edition</p>
+    </div>
+    
+    <!-- Lobby Screen -->
+    <div id="lobbyScreen" class="menu card hidden">
+      <h1>Lobby</h1>
+      
+      <div class="lobby-info">
+        <div class="info-box">
+          <label>Lobby-ID</label>
+          <div class="lobby-id" id="lobbyId">-----</div>
+          <p class="hint">Teile diese ID mit Freunden</p>
+        </div>
+        
+        <div class="info-box">
+          <label>Spieler</label>
+          <div class="player-count"><span id="playerCount">1</span> / 4</div>
+        </div>
+      </div>
+      
+      <div id="hostControls" style="display:none;">
+        <label for="worldSize">Weltgröße</label>
+        <input id="worldSize" type="number" min="16" max="64" value="32" step="16">
+        
+        <label for="worldSeed">Seed (optional)</label>
+        <input id="worldSeed" type="text" placeholder="leer = zufällig">
+      </div>
+      
+      <div class="lobby-actions">
+        <button id="readyButton" class="btn-ready">Bereit</button>
+        <button id="startButton" class="btn-primary hidden" disabled>Spiel Starten</button>
+      </div>
+      
+      <p class="lobby-hint">Alle Spieler müssen bereit sein, bevor der Host starten kann</p>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hud hidden">
+    <div>Position: <span id="pos">0,0,0</span></div>
+    <div>FPS: <span id="fps">0</span></div>
+  </div>
+
+  <!-- Debug Overlay -->
+  <div id="debugOverlay" class="debug-overlay hidden">
+    <div class="debug-title">DEBUG MODE</div>
+    <div>Velocity Y: <span id="velocity">0</span></div>
+    <div>On Ground: <span id="onGround">false</span></div>
+  </div>
+
+  <div id="crosshair" class="crosshair">+</div>
+
+  <!-- Hotbar -->
+  <div id="inventory" class="inventory hidden">
+    <div class="title">Hotbar (1-6)</div>
+    <div id="hotbar" class="hotbar"></div>
+  </div>
+
+  <!-- Full Inventory + Crafting -->
+  <div id="inventoryMenu" class="inventory-menu hidden">
+    <div class="inventory-container">
+      <div class="card inventory-card">
+        <h2>Inventar (32 Slots)</h2>
+        <div id="inventoryGrid" class="inventory-grid"></div>
+      </div>
+      
+      <div class="card crafting-card">
+        <h2>Crafting</h2>
+        <div id="recipes" class="recipes-list"></div>
+        <button id="closeInventory" class="btn-close">Schließen (E)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status -->
+  <div id="status" class="status hidden"></div>
+
+  <!-- Health & Hunger -->
+  <div id="stats" class="stats hidden">
+    <div class="health">
+      <span class="icon">❤️</span>
+      <span class="bar">
+        <span class="fill" id="healthBar" style="width:100%"></span>
+      </span>
+      <span id="health">10</span>
+    </div>
+    <div class="hunger">
+      <span class="icon">🍖</span>
+      <span class="bar">
+        <span class="fill hunger-fill" id="hungerBar" style="width:100%"></span>
+      </span>
+      <span id="hunger">10</span>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
