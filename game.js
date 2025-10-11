@@ -1,4 +1,4 @@
-// game.js v4.0 - MULTIPLAYER EDITION
+// game.js v5.0 - ULTIMATE MULTIPLAYER EDITION
 import * as THREE from 'https://unpkg.com/three@0.152.2/build/three.module.js';
 
 const MAX_SIZE = 64;
@@ -40,8 +40,25 @@ const RECIPES = [
   { input: [[BLOCK.STONE, 3]], output: [BLOCK.COAL, 1] }
 ];
 
+const SKIN_COLORS = [
+  0x4a90e2, // Blau
+  0xe24a4a, // Rot
+  0x4ae27c, // Grün
+  0xe2d24a, // Gelb
+  0xe24ad4, // Pink
+  0xff8c42  // Orange
+];
+
+const GAME_MODES = {
+  NORMAL: 'normal',
+  ONEBLOCK: 'oneblock',
+  SKYBLOCK: 'skyblock',
+  FLAT: 'flat'
+};
+
 // Globals
 let scene, camera, renderer, clock;
+let lobbyScene, lobbyCamera, lobbyRenderer;
 let world = null;
 let chunks = new Map();
 let SIZE = 32;
@@ -56,13 +73,14 @@ let player = {
   flying:false,
   health:10,
   hunger:10,
-  canJump: true
+  canJump: true,
+  sneaking: false,
+  skin: 0
 };
 let keys = {};
 let mouseButtons = {};
 let inventory = new Array(INVENTORY_SIZE).fill(null).map(() => ({ type: BLOCK.AIR, count: 0 }));
 let selectedSlot = 0;
-let mobs = [];
 let items = [];
 let rng = Math.random;
 let settings = {
@@ -72,7 +90,6 @@ let settings = {
   renderDistance:48,
   mouseSensitivity:0.002
 };
-let debugMode = false;
 
 // Multiplayer
 let ws = null;
@@ -81,9 +98,12 @@ let playerId = null;
 let isHost = false;
 let otherPlayers = new Map();
 let playerName = '';
+let currentGameMode = GAME_MODES.NORMAL;
+let lobbyPlayerModel = null;
 
 // UI State
 let inventoryOpen = false;
+let inLobby = false;
 
 // Utilities
 function mkSeed(seedStr){
@@ -172,6 +192,131 @@ function initMaterials(){
   materials[BLOCK.GOLD] = new THREE.MeshLambertMaterial({ map: makeTexture('#ffd700','ore') });
 }
 
+// Player Model (Steve-like)
+function createPlayerModel(skinIndex) {
+  const group = new THREE.Group();
+  const color = SKIN_COLORS[skinIndex % SKIN_COLORS.length];
+  
+  // Head
+  const headGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+  const headMat = new THREE.MeshLambertMaterial({ color: color });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 0.625;
+  head.castShadow = true;
+  group.add(head);
+  
+  // Body
+  const bodyGeo = new THREE.BoxGeometry(0.5, 0.75, 0.25);
+  const bodyMat = new THREE.MeshLambertMaterial({ color: color });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0;
+  body.castShadow = true;
+  group.add(body);
+  
+  // Arms
+  const armGeo = new THREE.BoxGeometry(0.2, 0.6, 0.2);
+  const armMat = new THREE.MeshLambertMaterial({ color: color });
+  
+  const leftArm = new THREE.Mesh(armGeo, armMat);
+  leftArm.position.set(-0.35, 0, 0);
+  leftArm.castShadow = true;
+  group.add(leftArm);
+  
+  const rightArm = new THREE.Mesh(armGeo, armMat);
+  rightArm.position.set(0.35, 0, 0);
+  rightArm.castShadow = true;
+  group.add(rightArm);
+  
+  // Legs
+  const legGeo = new THREE.BoxGeometry(0.2, 0.6, 0.2);
+  const legMat = new THREE.MeshLambertMaterial({ color: color });
+  
+  const leftLeg = new THREE.Mesh(legGeo, legMat);
+  leftLeg.position.set(-0.15, -0.675, 0);
+  leftLeg.castShadow = true;
+  group.add(leftLeg);
+  
+  const rightLeg = new THREE.Mesh(legGeo, legMat);
+  rightLeg.position.set(0.15, -0.675, 0);
+  rightLeg.castShadow = true;
+  group.add(rightLeg);
+  
+  // Eyes
+  const eyeGeo = new THREE.BoxGeometry(0.1, 0.1, 0.05);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.1, 0.675, 0.25);
+  group.add(leftEye);
+  
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.1, 0.675, 0.25);
+  group.add(rightEye);
+  
+  group.userData = { head, body, leftArm, rightArm, leftLeg, rightLeg };
+  
+  return group;
+}
+
+// Lobby 3D Preview
+function initLobbyPreview(){
+  const container = document.getElementById('lobbyPreview');
+  if(!container) return;
+  
+  lobbyScene = new THREE.Scene();
+  lobbyScene.background = new THREE.Color(0x87ceeb);
+  
+  lobbyCamera = new THREE.PerspectiveCamera(60, 300/400, 0.1, 100);
+  lobbyCamera.position.set(3, 2, 3);
+  lobbyCamera.lookAt(0, 0, 0);
+  
+  lobbyRenderer = new THREE.WebGLRenderer({ antialias: true });
+  lobbyRenderer.setSize(300, 400);
+  lobbyRenderer.shadowMap.enabled = true;
+  container.appendChild(lobbyRenderer.domElement);
+  
+  // Lighting
+  const ambLight = new THREE.AmbientLight(0xffffff, 0.6);
+  lobbyScene.add(ambLight);
+  
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(5, 10, 5);
+  dirLight.castShadow = true;
+  lobbyScene.add(dirLight);
+  
+  // Ground
+  const groundGeo = new THREE.PlaneGeometry(10, 10);
+  const groundMat = new THREE.MeshLambertMaterial({ color: 0x4a9c4a });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  lobbyScene.add(ground);
+  
+  // Player Model
+  lobbyPlayerModel = createPlayerModel(player.skin);
+  lobbyPlayerModel.position.y = 1.1;
+  lobbyScene.add(lobbyPlayerModel);
+  
+  animateLobby();
+}
+
+function animateLobby(){
+  if(!inLobby || !lobbyRenderer) return;
+  
+  if(lobbyPlayerModel){
+    lobbyPlayerModel.rotation.y += 0.01;
+    
+    // Animate arms
+    const time = Date.now() * 0.003;
+    const armSwing = Math.sin(time) * 0.3;
+    lobbyPlayerModel.userData.leftArm.rotation.x = armSwing;
+    lobbyPlayerModel.userData.rightArm.rotation.x = -armSwing;
+  }
+  
+  lobbyRenderer.render(lobbyScene, lobbyCamera);
+  requestAnimationFrame(animateLobby);
+}
+
 // Three.js Init
 function initThree(){
   scene = new THREE.Scene();
@@ -223,7 +368,7 @@ function initThree(){
 }
 
 // World Generation
-function generateWorld(seedStr){
+function generateWorld(seedStr, gameMode){
   rng = mkSeed(seedStr || String(Math.floor(Math.random()*999999)));
   SIZE = Math.max(16, Math.min(MAX_SIZE, SIZE));
   
@@ -235,6 +380,39 @@ function generateWorld(seedStr){
     }
   }
 
+  if(gameMode === GAME_MODES.ONEBLOCK){
+    // OneBlock: Nur ein Block in der Mitte
+    world[16][64][16] = BLOCK.GRASS;
+    return;
+  }
+
+  if(gameMode === GAME_MODES.SKYBLOCK){
+    // Skyblock: Kleine Insel
+    for(let x=14; x<=18; x++){
+      for(let z=14; z<=18; z++){
+        world[x][63][z] = BLOCK.DIRT;
+        world[x][64][z] = BLOCK.GRASS;
+      }
+    }
+    // Baum
+    placeTree(16, 65, 16);
+    return;
+  }
+
+  if(gameMode === GAME_MODES.FLAT){
+    // Flachland
+    for(let x=0;x<SIZE;x++){
+      for(let z=0;z<SIZE;z++){
+        world[x][0][z] = BLOCK.STONE;
+        world[x][1][z] = BLOCK.DIRT;
+        world[x][2][z] = BLOCK.DIRT;
+        world[x][3][z] = BLOCK.GRASS;
+      }
+    }
+    return;
+  }
+
+  // Normal World Generation
   const base = Math.floor(SIZE * 0.2);
   
   for(let x=0;x<SIZE;x++){
@@ -495,7 +673,7 @@ class DroppedItem {
     if(inBounds(fx,fy,fz) && world[fx][fy][fz] !== BLOCK.AIR){
       this.y = fy + 1.3;
       this.velY = 0;
-} else {
+    } else {
       this.y = nextY;
     }
     
@@ -582,28 +760,64 @@ function aabbCollidesAt(x, y, z){
   return false;
 }
 
-// Player Movement
+// Sneak Edge Detection
+function isOnEdge(){
+  if(!player.sneaking) return false;
+  
+  const checkDist = 0.6;
+  const sin = Math.sin(player.yaw);
+  const cos = Math.cos(player.yaw);
+  
+  const forward = (keys['KeyW']?1:0) - (keys['KeyS']?1:0);
+  const strafe = (keys['KeyD']?1:0) - (keys['KeyA']?1:0);
+  
+  if(forward === 0 && strafe === 0) return false;
+  
+  const inputLength = Math.hypot(forward, strafe);
+  const normFwd = forward / inputLength;
+  const normStr = strafe / inputLength;
+  
+  const testX = player.x + (-sin * normFwd + cos * normStr) * checkDist;
+  const testZ = player.z + (-cos * normFwd - sin * normStr) * checkDist;
+  const testY = player.y - 0.1;
+  
+  const blockX = Math.floor(testX);
+  const blockY = Math.floor(testY);
+  const blockZ = Math.floor(testZ);
+  
+  if(!inBounds(blockX, blockY, blockZ)) return true;
+  
+  return world[blockX][blockY][blockZ] === BLOCK.AIR;
+}
+
+// Player Movement (MIT SNEAK EDGE PROTECTION)
 let lastPositionUpdate = 0;
 function movePlayer(dt){
   const forward = (keys['KeyW']?1:0) - (keys['KeyS']?1:0);
   const strafe = (keys['KeyD']?1:0) - (keys['KeyA']?1:0);
-  const sneaking = keys['ShiftLeft'] || keys['ShiftRight'];
+  player.sneaking = keys['ShiftLeft'] || keys['ShiftRight'];
   
   const inputLength = Math.hypot(forward, strafe);
   const normFwd = inputLength > 0 ? forward/inputLength : 0;
   const normStr = inputLength > 0 ? strafe/inputLength : 0;
   
-  let speed = player.flying ? FLY_SPEED : (sneaking ? SNEAK_SPEED : WALK_SPEED);
+  let speed = player.flying ? FLY_SPEED : (player.sneaking ? SNEAK_SPEED : WALK_SPEED);
   
   if(player.flying){
-    player.velY = ((keys['Space']?1:0) - (sneaking?1:0)) * speed;
+    player.velY = ((keys['Space']?1:0) - (player.sneaking?1:0)) * speed;
   }
   
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
   
-  const vx = (-sin * normFwd + cos * normStr) * speed * dt;
-  const vz = (-cos * normFwd - sin * normStr) * speed * dt;
+  let vx = (-sin * normFwd + cos * normStr) * speed * dt;
+  let vz = (-cos * normFwd - sin * normStr) * speed * dt;
+  
+  // Edge detection beim Sneaken
+  if(player.sneaking && player.onGround && isOnEdge()){
+    vx = 0;
+    vz = 0;
+  }
   
   const steps = 4;
   for(let i=1; i<=steps; i++){
@@ -637,7 +851,7 @@ function movePlayer(dt){
     player.onGround = false;
   }
   
-  if(player.onGround && keys['Space'] && player.canJump){
+  if(player.onGround && keys['Space'] && player.canJump && !player.sneaking){
     player.velY = JUMP_FORCE;
     player.onGround = false;
     player.canJump = false;
@@ -651,13 +865,16 @@ function movePlayer(dt){
   
   camera.position.set(
     player.x, 
-    player.y + player.height/2 - (sneaking && !player.flying ? 0.3 : 0), 
+    player.y + player.height/2 - (player.sneaking && !player.flying ? 0.3 : 0), 
     player.z
   );
   camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
   
-  document.getElementById('pos').textContent = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
-  document.getElementById('velocity').textContent = Math.abs(player.velY).toFixed(2);
+  const posEl = document.getElementById('pos');
+  if(posEl) posEl.textContent = `${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)}`;
+  
+  const velEl = document.getElementById('velocity');
+  if(velEl) velEl.textContent = Math.abs(player.velY).toFixed(2);
   
   // Network sync
   const now = Date.now();
@@ -668,7 +885,8 @@ function movePlayer(dt){
       y: player.y,
       z: player.z,
       yaw: player.yaw,
-      pitch: player.pitch
+      pitch: player.pitch,
+      sneaking: player.sneaking
     }));
     lastPositionUpdate = now;
   }
@@ -731,7 +949,7 @@ function intbound(s, ds){
   else return (s - Math.floor(s)) / -ds;
 }
 
-// Block Interaction
+// Block Interaction (MIT SNEAK BUILDING)
 function breakBlockAtVoxel(){
   const hit = raycastVoxel();
   if(!hit) return;
@@ -766,7 +984,22 @@ function placeBlockAtVoxel(){
   }
   
   const selType = hotbarSlot.type;
-  const {lastX, lastY, lastZ} = hit;
+  let {lastX, lastY, lastZ} = hit;
+  
+  // SNEAK BUILDING: Platziere neben dem Spieler wenn sneakend
+  if(player.sneaking && player.onGround){
+    const playerBlockX = Math.floor(player.x);
+    const playerBlockY = Math.floor(player.y - 0.5);
+    const playerBlockZ = Math.floor(player.z);
+    
+    // Versuche unter dem Spieler zu platzieren
+    if(inBounds(playerBlockX, playerBlockY, playerBlockZ) && 
+       world[playerBlockX][playerBlockY][playerBlockZ] === BLOCK.AIR){
+      lastX = playerBlockX;
+      lastY = playerBlockY;
+      lastZ = playerBlockZ;
+    }
+  }
   
   if(inBounds(lastX, lastY, lastZ) && world[lastX][lastY][lastZ] === BLOCK.AIR){
     world[lastX][lastY][lastZ] = selType;
@@ -822,7 +1055,7 @@ function worldToScreen(x, y, z){
   };
 }
 
-// Inventory System (32 Slots)
+// Inventory System
 function addToInventory(type, amount){
   if(type === BLOCK.AIR) return;
   
@@ -956,6 +1189,8 @@ function closeInventory(){
 
 function updateRecipes(){
   const recipes = document.getElementById('recipes');
+  if(!recipes) return;
+  
   recipes.innerHTML = '';
   
   for(const recipe of RECIPES){
@@ -1005,7 +1240,7 @@ function updateRecipes(){
 
 // Other Players
 class OtherPlayer {
-  constructor(id, name, x, y, z){
+  constructor(id, name, skinIndex, x, y, z){
     this.id = id;
     this.name = name;
     this.x = x;
@@ -1013,14 +1248,13 @@ class OtherPlayer {
     this.z = z;
     this.yaw = 0;
     this.pitch = 0;
+    this.sneaking = false;
     
-    const geo = new THREE.BoxGeometry(0.6, 1.7, 0.6);
-    const mat = new THREE.MeshLambertMaterial({ color: 0x00ff00 });
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.position.set(x, y + 0.85, z);
-    this.mesh.castShadow = true;
-    scene.add(this.mesh);
+    this.model = createPlayerModel(skinIndex);
+    this.model.position.set(x, y + 0.85, z);
+    scene.add(this.model);
     
+    // Nametag
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 64;
@@ -1034,25 +1268,40 @@ class OtherPlayer {
     const spriteMat = new THREE.SpriteMaterial({ map: texture });
     this.nameTag = new THREE.Sprite(spriteMat);
     this.nameTag.scale.set(2, 0.5, 1);
-    this.nameTag.position.set(0, 2.5, 0);
-    this.mesh.add(this.nameTag);
+    this.nameTag.position.set(0, 2, 0);
+    this.model.add(this.nameTag);
   }
   
-  update(x, y, z, yaw, pitch){
+  update(x, y, z, yaw, pitch, sneaking){
     this.x = x;
     this.y = y;
     this.z = z;
     this.yaw = yaw;
     this.pitch = pitch;
+    this.sneaking = sneaking;
     
-    this.mesh.position.set(x, y + 0.85, z);
-    this.mesh.rotation.y = yaw;
+    const targetY = sneaking ? y + 0.55 : y + 0.85;
+    this.model.position.set(x, targetY, z);
+    this.model.rotation.y = yaw;
+    
+    // Animate
+    const time = Date.now() * 0.005;
+    if(this.model.userData.leftLeg){
+      this.model.userData.leftLeg.rotation.x = Math.sin(time) * 0.5;
+      this.model.userData.rightLeg.rotation.x = -Math.sin(time) * 0.5;
+      this.model.userData.leftArm.rotation.x = -Math.sin(time) * 0.5;
+      this.model.userData.rightArm.rotation.x = Math.sin(time) * 0.5;
+    }
   }
   
   dispose(){
-    scene.remove(this.mesh);
-    if(this.mesh.geometry) this.mesh.geometry.dispose();
-    if(this.mesh.material) this.mesh.material.dispose();
+    scene.remove(this.model);
+    if(this.model.userData){
+      Object.values(this.model.userData).forEach(mesh => {
+        if(mesh.geometry) mesh.geometry.dispose();
+        if(mesh.material) mesh.material.dispose();
+      });
+    }
     if(this.nameTag.material.map) this.nameTag.material.map.dispose();
     if(this.nameTag.material) this.nameTag.material.dispose();
   }
@@ -1066,7 +1315,7 @@ function connectToServer(){
   ws = new WebSocket(`${protocol}//${host}`);
   
   ws.onopen = () => {
-    console.log('Connected to server');
+    console.log('✅ Connected to server');
     showStatus('Server verbunden', 1500);
   };
   
@@ -1075,40 +1324,65 @@ function connectToServer(){
     
     switch(msg.type){
       case 'lobby_created':
-        lobbyId = msg.lobbyId;
-        playerId = msg.playerId;
-        isHost = msg.isHost;
-        document.getElementById('lobbyId').textContent = lobbyId;
-        document.getElementById('lobbyScreen').classList.remove('hidden');
-        document.getElementById('mainMenu').classList.add('hidden');
-        if(isHost) document.getElementById('startButton').classList.remove('hidden');
-        break;
-      
       case 'lobby_joined':
         lobbyId = msg.lobbyId;
         playerId = msg.playerId;
         isHost = msg.isHost;
+        inLobby = true;
+        
         document.getElementById('lobbyId').textContent = lobbyId;
         document.getElementById('lobbyScreen').classList.remove('hidden');
         document.getElementById('mainMenu').classList.add('hidden');
+        
+        if(isHost){
+          document.getElementById('hostControls').style.display = 'block';
+          document.getElementById('startButton').classList.remove('hidden');
+        }
+        
+        updateLobbyPlayerList(msg.players);
+        initLobbyPreview();
         break;
       
       case 'player_joined':
-        showStatus(`${msg.name} ist beigetreten`, 1500);
-        document.getElementById('playerCount').textContent = msg.playerCount;
-        break;
-      
+      case 'player_updated':
       case 'player_ready_update':
+        updateLobbyPlayerList(msg.players);
+        
         if(msg.allReady && isHost){
           document.getElementById('startButton').disabled = false;
         }
         break;
       
+      case 'new_host':
+        if(msg.hostId === playerId){
+          isHost = true;
+          document.getElementById('hostControls').style.display = 'block';
+          document.getElementById('startButton').classList.remove('hidden');
+          showStatus('Du bist jetzt der Host!', 2000);
+        }
+        break;
+      
+      case 'gamemode_changed':
+        currentGameMode = msg.gameMode;
+        document.getElementById('gameMode').value = msg.gameMode;
+        showStatus(`Spielmodus: ${getGameModeName(msg.gameMode)}`, 1500);
+        break;
+      
       case 'game_start':
+        inLobby = false;
         SIZE = msg.size;
+        currentGameMode = msg.gameMode;
+        
+        // Dispose lobby
+        if(lobbyRenderer){
+          lobbyRenderer.domElement.remove();
+          lobbyRenderer.dispose();
+          lobbyRenderer = null;
+        }
+        
         initMaterials();
         initThree();
-        generateWorld(msg.seed);
+        generateWorld(msg.seed, msg.gameMode);
         buildChunks();
         
         const myData = msg.players.find(p => p.id === playerId);
@@ -1116,11 +1390,12 @@ function connectToServer(){
           player.x = myData.x;
           player.y = myData.y;
           player.z = myData.z;
+          player.skin = myData.skin;
         }
         
         msg.players.forEach(p => {
           if(p.id !== playerId){
-            const op = new OtherPlayer(p.id, p.name, p.x, p.y, p.z);
+            const op = new OtherPlayer(p.id, p.name, p.skin, p.x, p.y, p.z);
             otherPlayers.set(p.id, op);
           }
         });
@@ -1131,14 +1406,15 @@ function connectToServer(){
         document.getElementById('overlay').style.display = 'none';
         document.getElementById('hud').classList.remove('hidden');
         document.getElementById('inventory').classList.remove('hidden');
+        document.getElementById('stats').classList.remove('hidden');
         
         animate();
-        showStatus('Spiel gestartet!', 2000);
+        showStatus(`🎮 ${getGameModeName(msg.gameMode)} gestartet!`, 2500);
         break;
       
       case 'player_moved':
         const op = otherPlayers.get(msg.playerId);
-        if(op) op.update(msg.x, msg.y, msg.z, msg.yaw, msg.pitch);
+        if(op) op.update(msg.x, msg.y, msg.z, msg.yaw, msg.pitch, msg.sneaking);
         break;
       
       case 'block_broken':
@@ -1171,7 +1447,11 @@ function connectToServer(){
           leftPlayer.dispose();
           otherPlayers.delete(msg.playerId);
         }
-        document.getElementById('playerCount').textContent = msg.playerCount;
+        
+        if(inLobby){
+          updateLobbyPlayerList(msg.players);
+        }
+        
         showStatus('Ein Spieler hat das Spiel verlassen', 1500);
         break;
       
@@ -1182,14 +1462,56 @@ function connectToServer(){
   };
   
   ws.onerror = (error) => {
-    console.error('WebSocket error:', error);
+    console.error('❌ WebSocket error:', error);
     showStatus('Verbindungsfehler', 2000);
   };
   
   ws.onclose = () => {
-    console.log('Disconnected from server');
+    console.log('❌ Disconnected from server');
     showStatus('Verbindung getrennt', 2000);
   };
+}
+
+function updateLobbyPlayerList(players){
+  const list = document.getElementById('playerList');
+  if(!list) return;
+  
+  list.innerHTML = '';
+  
+  players.forEach(p => {
+    const div = document.createElement('div');
+    div.className = 'player-item' + (p.ready ? ' ready' : '');
+    
+    const skinPreview = document.createElement('div');
+    skinPreview.className = 'skin-preview';
+    skinPreview.style.backgroundColor = '#' + SKIN_COLORS[p.skin].toString(16).padStart(6, '0');
+    
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = p.name;
+    if(p.isHost) nameSpan.textContent += ' 👑';
+    
+    const statusSpan = document.createElement('span');
+    statusSpan.className = 'status';
+    statusSpan.textContent = p.ready ? '✅' : '⏳';
+    
+    div.appendChild(skinPreview);
+    div.appendChild(nameSpan);
+    div.appendChild(statusSpan);
+    
+    list.appendChild(div);
+  });
+  
+  document.getElementById('playerCount').textContent = players.length;
+}
+
+function getGameModeName(mode){
+  const names = {
+    [GAME_MODES.NORMAL]: 'Normale Welt',
+    [GAME_MODES.ONEBLOCK]: 'OneBlock',
+    [GAME_MODES.SKYBLOCK]: 'Skyblock',
+    [GAME_MODES.FLAT]: 'Flachland'
+  };
+  return names[mode] || mode;
 }
 
 // Sound
@@ -1289,7 +1611,9 @@ function animate(){
   frames++;
   fpsTime += dt;
   if(fpsTime >= 0.5){
-    document.getElementById('fps').textContent = Math.round(frames / fpsTime);
+    const fps = Math.round(frames / fpsTime);
+    const fpsEl = document.getElementById('fps');
+    if(fpsEl) fpsEl.textContent = fps;
     frames = 0;
     fpsTime = 0;
   }
@@ -1315,7 +1639,7 @@ function setupInput(){
     if(e.code === 'KeyF'){
       player.flying = !player.flying;
       player.velY = 0;
-      showStatus(player.flying ? 'Flugmodus AN' : 'Flugmodus AUS', 1200);
+      showStatus(player.flying ? '✈️ Flugmodus AN' : '🚶 Flugmodus AUS', 1200);
     }
     
     if(e.code === 'KeyQ'){
@@ -1323,7 +1647,7 @@ function setupInput(){
       if(slot.type !== BLOCK.AIR && slot.count > 0){
         removeFromInventory(selectedSlot, 1);
         
-       const dir = new THREE.Vector3(0, 0, -1)
+        const dir = new THREE.Vector3(0, 0, -1)
           .applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'))
           .normalize();
         
@@ -1335,7 +1659,7 @@ function setupInput(){
         );
         
         playSound('break');
-        showStatus('Block weggeworfen', 800);
+        showStatus('📦 Block weggeworfen', 800);
       }
     }
   });
@@ -1392,13 +1716,16 @@ function onMouseMove(e){
 // DOM Events
 document.getElementById('createLobby').addEventListener('click', () => {
   playerName = document.getElementById('playerName').value.trim() || 'Player';
+  player.skin = parseInt(document.getElementById('skinSelector').value) || 0;
+  
   connectToServer();
   
   setTimeout(() => {
     if(ws && ws.readyState === 1){
       ws.send(JSON.stringify({
         type: 'create_lobby',
-        name: playerName
+        name: playerName,
+        skin: player.skin
       }));
     }
   }, 100);
@@ -1406,6 +1733,7 @@ document.getElementById('createLobby').addEventListener('click', () => {
 
 document.getElementById('joinLobby').addEventListener('click', () => {
   playerName = document.getElementById('playerName').value.trim() || 'Player';
+  player.skin = parseInt(document.getElementById('skinSelector').value) || 0;
   const joinId = document.getElementById('joinLobbyId').value.trim();
   
   if(!joinId){
@@ -1420,10 +1748,30 @@ document.getElementById('joinLobby').addEventListener('click', () => {
       ws.send(JSON.stringify({
         type: 'join_lobby',
         lobbyId: joinId,
-        name: playerName
+        name: playerName,
+        skin: player.skin
       }));
     }
   }, 100);
+});
+
+document.getElementById('skinSelector').addEventListener('change', (e) => {
+  const newSkin = parseInt(e.target.value);
+  player.skin = newSkin;
+  
+  if(lobbyPlayerModel){
+    lobbyScene.remove(lobbyPlayerModel);
+    lobbyPlayerModel = createPlayerModel(newSkin);
+    lobbyPlayerModel.position.y = 1.1;
+    lobbyScene.add(lobbyPlayerModel);
+  }
+  
+  if(ws && ws.readyState === 1 && inLobby){
+    ws.send(JSON.stringify({
+      type: 'change_skin',
+      skin: newSkin
+    }));
+  }
 });
 
 document.getElementById('readyButton').addEventListener('click', () => {
@@ -1439,6 +1787,15 @@ document.getElementById('readyButton').addEventListener('click', () => {
   
   btn.textContent = isReady ? 'Nicht Bereit' : 'Bereit';
   btn.classList.toggle('ready');
+});
+
+document.getElementById('gameMode').addEventListener('change', (e) => {
+  if(isHost && ws && ws.readyState === 1){
+    ws.send(JSON.stringify({
+      type: 'change_gamemode',
+      gameMode: e.target.value
+    }));
+  }
 });
 
 document.getElementById('startButton').addEventListener('click', () => {
@@ -1498,7 +1855,7 @@ document.getElementById('mouseSens').addEventListener('input', e => {
   document.getElementById('mouseSensVal').textContent = sens;
 });
 
-showStatus('Bereit zum Spielen!', 2500);
+showStatus('🎮 Bereit zum Spielen!', 2500);
 
-console.log('%cMini-Minecraft v4.0 - Multiplayer Edition', 'font-size:20px;color:#3b82f6;font-weight:bold');
-console.log('%cMax 4 Spieler - WebSocket Server erforderlich', 'color:#10b981');
+console.log('%c🎮 Mini-Minecraft v5.0 - ULTIMATE EDITION', 'font-size:20px;color:#3b82f6;font-weight:bold');
+console.log('%c✅ Max 10 Spieler | 4 Spielmodi | Sneak-Building', 'color:#10b981');

@@ -3,31 +3,41 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Mini-Minecraft Multiplayer v4.0</title>
+  <title>Mini-Minecraft Multiplayer v5.0</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <!-- Main Menu -->
   <div id="overlay" class="overlay">
     <div id="mainMenu" class="menu card">
-      <h1>Mini-Minecraft Multiplayer</h1>
+      <h1>🎮 Mini-Minecraft v5.0</h1>
       
       <label for="playerName">Dein Name</label>
       <input id="playerName" type="text" placeholder="Spielername" maxlength="16" value="Player">
       
+      <label for="skinSelect">Skin auswählen</label>
+      <select id="skinSelect" class="skin-select">
+        <option value="0">🔵 Blau</option>
+        <option value="1">🔴 Rot</option>
+        <option value="2">🟢 Grün</option>
+        <option value="3">🟡 Gelb</option>
+        <option value="4">🟣 Pink</option>
+        <option value="5">🟠 Orange</option>
+      </select>
+      
       <div class="actions">
-        <button id="createLobby" class="btn-primary">Lobby Erstellen</button>
+        <button id="createLobby" class="btn-primary">🌍 Lobby Erstellen</button>
       </div>
       
       <div class="divider">ODER</div>
       
       <label for="joinLobbyId">Lobby-ID</label>
-      <input id="joinLobbyId" type="text" placeholder="Lobby-ID eingeben">
+      <input id="joinLobbyId" type="text" placeholder="6-stelliger Code" maxlength="6">
       
-      <button id="joinLobby" class="btn-secondary">Lobby Beitreten</button>
+      <button id="joinLobby" class="btn-secondary">🚪 Lobby Beitreten</button>
       
       <div class="settings">
-        <h3>Einstellungen</h3>
+        <h3>⚙️ Einstellungen</h3>
         <label><input type="checkbox" id="shadows" checked> Schatten</label>
         <label><input type="checkbox" id="particles" checked> Partikel</label>
         <label><input type="checkbox" id="fog" checked> Nebel</label>
@@ -43,54 +53,110 @@
         </label>
       </div>
       
-      <p class="version">Version 4.0 - Multiplayer Edition</p>
+      <div class="features-info">
+        <h3>✨ Features v5.0</h3>
+        <div class="feature-grid">
+          <div>👥 Bis zu 10 Spieler</div>
+          <div>🎮 4 Spielmodi</div>
+          <div>🧍 Realistische Player-Models</div>
+          <div>🔒 Sneak Edge Protection</div>
+          <div>🏗️ Sneak Building</div>
+          <div>🎨 6 Skins</div>
+        </div>
+      </div>
+      
+      <p class="version">Version 5.0 - Ultimate Multiplayer Edition</p>
     </div>
     
     <!-- Lobby Screen -->
-    <div id="lobbyScreen" class="menu card hidden">
-      <h1>Lobby</h1>
+    <div id="lobbyScreen" class="menu card lobby-card hidden">
+      <h1>🎪 Lobby</h1>
       
-      <div class="lobby-info">
-        <div class="info-box">
-          <label>Lobby-ID</label>
-          <div class="lobby-id" id="lobbyId">-----</div>
-          <p class="hint">Teile diese ID mit Freunden</p>
+      <div class="lobby-content">
+        <!-- Left: 3D Preview -->
+        <div class="lobby-left">
+          <div class="preview-label">Dein Charakter</div>
+          <div id="lobbyPreview" class="lobby-preview"></div>
+          <div class="preview-hint">Ändere deinen Skin im Hauptmenü</div>
         </div>
         
-        <div class="info-box">
-          <label>Spieler</label>
-          <div class="player-count"><span id="playerCount">1</span> / 4</div>
+        <!-- Right: Info & Players -->
+        <div class="lobby-right">
+          <div class="lobby-info">
+            <div class="info-box">
+              <label>Lobby-ID</label>
+              <div class="lobby-id" id="lobbyId">------</div>
+              <p class="hint">Teile diesen Code mit Freunden</p>
+            </div>
+            
+            <div class="info-box">
+              <label>Spieler</label>
+              <div class="player-count"><span id="playerCount">1</span> / 10</div>
+            </div>
+          </div>
+          
+          <div class="player-list-container">
+            <h3>👥 Spieler in der Lobby</h3>
+            <div id="playerList" class="player-list"></div>
+          </div>
         </div>
       </div>
       
       <div id="hostControls" style="display:none;">
-        <label for="worldSize">Weltgröße</label>
-        <input id="worldSize" type="number" min="16" max="64" value="32" step="16">
+        <div class="host-section">
+          <h3>🎮 Spielmodus</h3>
+          <div class="gamemode-selector">
+            <button class="gamemode-btn active" data-mode="normal">
+              <span class="gamemode-icon">🌍</span>
+              <span class="gamemode-name">Normal</span>
+            </button>
+            <button class="gamemode-btn" data-mode="oneblock">
+              <span class="gamemode-icon">🧱</span>
+              <span class="gamemode-name">OneBlock</span>
+            </button>
+            <button class="gamemode-btn" data-mode="skyblock">
+              <span class="gamemode-icon">☁️</span>
+              <span class="gamemode-name">Skyblock</span>
+            </button>
+            <button class="gamemode-btn" data-mode="flat">
+              <span class="gamemode-icon">🏗️</span>
+              <span class="gamemode-name">Flachland</span>
+            </button>
+          </div>
+        </div>
         
-        <label for="worldSeed">Seed (optional)</label>
-        <input id="worldSeed" type="text" placeholder="leer = zufällig">
+        <div class="host-section">
+          <h3>🌍 Welteinstellungen</h3>
+          <label for="worldSize">Weltgröße</label>
+          <input id="worldSize" type="number" min="16" max="64" value="32" step="16">
+          
+          <label for="worldSeed">Seed (optional)</label>
+          <input id="worldSeed" type="text" placeholder="leer = zufällig">
+        </div>
       </div>
       
       <div class="lobby-actions">
-        <button id="readyButton" class="btn-ready">Bereit</button>
-        <button id="startButton" class="btn-primary hidden" disabled>Spiel Starten</button>
+        <button id="readyButton" class="btn-ready">✓ Bereit</button>
+        <button id="startButton" class="btn-primary hidden" disabled>🚀 Spiel Starten</button>
       </div>
       
-      <p class="lobby-hint">Alle Spieler müssen bereit sein, bevor der Host starten kann</p>
+      <p class="lobby-hint">⚠️ Alle Spieler müssen bereit sein, bevor das Spiel starten kann</p>
     </div>
   </div>
 
   <!-- HUD -->
   <div id="hud" class="hud hidden">
-    <div>Position: <span id="pos">0,0,0</span></div>
-    <div>FPS: <span id="fps">0</span></div>
+    <div>📍 Position: <span id="pos">0,0,0</span></div>
+    <div>⚡ FPS: <span id="fps">0</span></div>
+    <div>🎮 Spieler: <span id="onlinePlayers">1</span></div>
   </div>
 
   <!-- Debug Overlay -->
   <div id="debugOverlay" class="debug-overlay hidden">
-    <div class="debug-title">DEBUG MODE</div>
+    <div class="debug-title">🔧 DEBUG MODE</div>
     <div>Velocity Y: <span id="velocity">0</span></div>
     <div>On Ground: <span id="onGround">false</span></div>
+    <div>Sneaking: <span id="sneaking">false</span></div>
   </div>
 
   <div id="crosshair" class="crosshair">+</div>
@@ -105,14 +171,14 @@
   <div id="inventoryMenu" class="inventory-menu hidden">
     <div class="inventory-container">
       <div class="card inventory-card">
-        <h2>Inventar (32 Slots)</h2>
+        <h2>🎒 Inventar (32 Slots)</h2>
         <div id="inventoryGrid" class="inventory-grid"></div>
       </div>
       
       <div class="card crafting-card">
-        <h2>Crafting</h2>
+        <h2>⚒️ Crafting</h2>
         <div id="recipes" class="recipes-list"></div>
-        <button id="closeInventory" class="btn-close">Schließen (E)</button>
+        <button id="closeInventory" class="btn-close">❌ Schließen (E)</button>
       </div>
     </div>
   </div>
